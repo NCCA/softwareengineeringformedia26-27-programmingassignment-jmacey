@@ -4,6 +4,7 @@
 #     "audiosample @ git+https://github.com/NCCA/softwareengineeringformedia26-27-programmingassignment-jmacey.git@main#subdirectory=AudioSample",
 #     "av",
 #     "matplotlib",
+#     "numpy==2.5.5",
 # ]
 # ///
 import marimo

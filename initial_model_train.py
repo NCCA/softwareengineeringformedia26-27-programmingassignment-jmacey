@@ -1,3 +1,5 @@
+#!/usr/bin/env -S uv run marimo edit --watch
+
 import marimo
 
 __generated_with = "0.25.2"
@@ -18,14 +20,15 @@ def _(mo):
 
 @app.cell
 def _():
+    import sys
+    from pathlib import Path
+
     import marimo as mo
+    import matplotlib.pyplot as plt
     import torch
+    from mlutils import get_device
     from torch import nn
     from torch.utils.data import DataLoader, Subset
-    from pathlib import Path
-    from mlutils import get_device
-    import sys
-    import matplotlib.pyplot as plt
 
     sys.path.append("PedalUtils/src")
     from pedalutils import PedalDataset, split_by_input
@@ -42,22 +45,6 @@ def _():
         split_by_input,
         torch,
     )
-
-
-@app.cell(hide_code=True)
-def _(mo):
-    mo.md(r"""
-    ## Plan
-
-    1. set initial variables / params
-    2. get device
-    3. make test train data split from the dataset
-    4. create data loaders for model
-    5. build model
-    6. train
-    7. test
-    """)
-    return
 
 
 @app.cell(hide_code=True)
@@ -110,16 +97,12 @@ def _(mo):
 
 @app.cell
 def _(Path, PedalDataset, seed, split_by_input, window_frames):
-    manifest_location = Path(
-        "/Users/jmacey/teaching/SEM/SEMAssignment26-27Jon/output_data/OMG_Capture/manifest.json"
-    )
+    manifest_location = Path("/Users/jmacey/teaching/SEM/SEMAssignment26-27Jon/output_data/OMG_Capture/manifest.json")
 
     dataset = PedalDataset(manifest_location, window_frames=window_frames)
     train_split, valid_split, test_split = split_by_input(dataset, seed=seed)
 
-    print(
-        f"Sample Rate : {dataset.sample_rate} Hz, controls {dataset.control_labels}"
-    )
+    print(f"Sample Rate : {dataset.sample_rate} Hz, controls {dataset.control_labels}")
     print(len(train_split), len(valid_split), len(test_split))
     return dataset, manifest_location, test_split, train_split, valid_split
 
@@ -149,9 +132,7 @@ def _(
     valid_split,
 ):
     def partition(split: Subset, limit: int) -> Subset:
-        indices = torch.randperm(
-            len(split), generator=torch.Generator().manual_seed(seed)
-        )[:limit]
+        indices = torch.randperm(len(split), generator=torch.Generator().manual_seed(seed))[:limit]
         return Subset(split, indices=indices.tolist())
 
     train_loader = DataLoader(
@@ -161,12 +142,8 @@ def _(
         generator=torch.Generator().manual_seed(seed),
     )
 
-    valid_loader = DataLoader(
-        partition(valid_split, valid_limit), batch_size=batch_size
-    )
-    test_loader = DataLoader(
-        partition(test_split, test_limit), batch_size=batch_size
-    )
+    valid_loader = DataLoader(partition(valid_split, valid_limit), batch_size=batch_size)
+    test_loader = DataLoader(partition(test_split, test_limit), batch_size=batch_size)
 
     print(
         f"Windows {len(train_loader.dataset)} train, {len(valid_loader.dataset)} validation, {len(test_loader.dataset)} test"
@@ -202,20 +179,14 @@ def _(dataset, device, nn, seed, torch):
                 nn.Conv1d(16, 1, kernel_size=1),
             )
 
-        def forward(
-            self, inputs: torch.Tensor, controls: torch.Tensor
-        ) -> torch.Tensor:
-            knob_channels = controls.unsqueeze(-1).expand(
-                -1, -1, inputs.shape[-1]
-            )
+        def forward(self, inputs: torch.Tensor, controls: torch.Tensor) -> torch.Tensor:
+            knob_channels = controls.unsqueeze(-1).expand(-1, -1, inputs.shape[-1])
             features = torch.cat((inputs, knob_channels), dim=1)
             features = nn.functional.pad(features, (self.history_frames, 0))
             return self.layers(features)
 
     torch.manual_seed(seed)
-    model = PedalModel(dataset.input_channels, len(dataset.control_labels)).to(
-        device
-    )
+    model = PedalModel(dataset.input_channels, len(dataset.control_labels)).to(device)
     return (model,)
 
 
@@ -229,9 +200,7 @@ def _(mo):
 
 @app.cell
 def _(learning_rate, model, nn, torch):
-    def audio_loss(
-        predictions: torch.Tensor, targets: torch.Tensor
-    ) -> torch.Tensor:
+    def audio_loss(predictions: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
         return nn.functional.mse_loss(
             predictions[..., model.history_frames :],
             targets[..., model.history_frames :],
@@ -287,13 +256,9 @@ def _(
                 _inputs = _inputs.to(device)
                 _targets = _targets.to(device)
                 _controls = _controls.to(device)
-                _total += audio_loss(
-                    model(_inputs, _controls), _targets
-                ).item() * len(_inputs)
+                _total += audio_loss(model(_inputs, _controls), _targets).item() * len(_inputs)
             valid_losses.append(_total / len(valid_loader.dataset))
-        print(
-            f"Epoch {_epoch} train MSE {train_losses[-1]:.4f}  Validation MSE {valid_losses[-1]:.4f}"
-        )
+        print(f"Epoch {_epoch} train MSE {train_losses[-1]:.4f}  Validation MSE {valid_losses[-1]:.4f}")
 
     trained_model = model
     return train_losses, trained_model, valid_losses
@@ -338,13 +303,9 @@ def _(audio_loss, device, test_loader, torch, trained_model):
             _inputs = _inputs.to(device)
             _targets = _targets.to(device)
             _controls = _controls.to(device)
-            _total += audio_loss(
-                trained_model(_inputs, _controls), _targets
-            ).item() * len(_inputs)
+            _total += audio_loss(trained_model(_inputs, _controls), _targets).item() * len(_inputs)
             inputs, targets, controls = next(iter(test_loader))
-            prediction = trained_model(
-                inputs.to(device), controls.to(device)
-            ).cpu()
+            prediction = trained_model(inputs.to(device), controls.to(device)).cpu()
         test_loss = _total / len(test_loader.dataset)
     print(f"Held out mse {test_loss:.6f}")
     return
@@ -386,14 +347,12 @@ def _(mo, playback_samples):
 
 @app.cell
 def _(device, playback_sample, playback_samples, torch, trained_model):
-    playback_input, playback_target, playback_controls = playback_samples[
-        playback_sample.value
-    ]
+    playback_input, playback_target, playback_controls = playback_samples[playback_sample.value]
     trained_model.eval()
     with torch.no_grad():
-        playback_prediction = trained_model(
-            playback_input[None].to(device), playback_controls[None].to(device)
-        )[0].cpu()
+        playback_prediction = trained_model(playback_input[None].to(device), playback_controls[None].to(device))[
+            0
+        ].cpu()
     return (
         playback_controls,
         playback_input,
@@ -428,28 +387,22 @@ def _(
     _gain = 1.0 / max(1.0, _peak)
     _settings = ", ".join(
         f"{label}: {value:.0%}"
-        for label, value in zip(
-            playback_dataset.control_labels, playback_controls.tolist()
-        )
+        for label, value in zip(playback_dataset.control_labels, playback_controls.tolist(), strict=False)
     )
-    mo.vstack(
-        [
-            mo.md(f"Knob settings: {_settings}"),
-            *[
-                mo.vstack(
-                    [
-                        mo.md(f"**{label}**"),
-                        mo.audio(
-                            src=(signal * _gain).detach().cpu().numpy(),
-                            rate=playback_dataset.sample_rate,
-                            normalize=False,
-                        ),
-                    ]
-                )
-                for label, signal in _signals.items()
-            ],
-        ]
-    )
+    mo.vstack([
+        mo.md(f"Knob settings: {_settings}"),
+        *[
+            mo.vstack([
+                mo.md(f"**{label}**"),
+                mo.audio(
+                    src=(signal * _gain).detach().cpu().numpy(),
+                    rate=playback_dataset.sample_rate,
+                    normalize=False,
+                ),
+            ])
+            for label, signal in _signals.items()
+        ],
+    ])
     return
 
 
@@ -469,6 +422,7 @@ def _(mo):
 def _():
     # extra imports for this section, kept separate so adding them doesn't re-run training
     from io import BytesIO
+
     import soundfile as sf
     from wigglystuff import Knob
 
@@ -499,9 +453,7 @@ def _(mo):
 
 @app.cell
 def _(mo, torch):
-    def audio_players(
-        signals: dict[str, torch.Tensor], sample_rate: int
-    ) -> mo.Html:
+    def audio_players(signals: dict[str, torch.Tensor], sample_rate: int) -> mo.Html:
         """
         Lay out an audio player for each signal using a shared gain.
 
@@ -517,23 +469,17 @@ def _(mo, torch):
             mo.Html
                 the players stacked horizontally
         """
-        gain = 1 / max(
-            1.0, max(audio.abs().max().item() for audio in signals.values())
-        )
+        gain = 1 / max(1.0, max(audio.abs().max().item() for audio in signals.values()))
         return mo.hstack(
             [
-                mo.vstack(
-                    [
-                        mo.md(f"**{label}**"),
-                        mo.audio(
-                            (audio.detach().cpu().double() * gain)
-                            .clamp(-1, 1)
-                            .numpy(),
-                            rate=sample_rate,
-                            normalize=False,
-                        ),
-                    ]
-                )
+                mo.vstack([
+                    mo.md(f"**{label}**"),
+                    mo.audio(
+                        (audio.detach().cpu().double() * gain).clamp(-1, 1).numpy(),
+                        rate=sample_rate,
+                        normalize=False,
+                    ),
+                ])
                 for label, audio in signals.items()
             ],
             wrap=True,
@@ -584,19 +530,15 @@ def _(Knob, audition_clips, dataset, mo):
     ]
     # the order matches dataset.control_labels, which is the order the model expects
     audition_level, audition_tone, audition_drive = audition_knobs
-    mo.vstack(
-        [
-            mo.hstack(
-                [audition_sample, audition_upload], justify="start", wrap=True
-            ),
-            mo.md(
-                "Upload a mono or stereo WAV (up to 10 MB). We keep its original sample rate "
-                "for prediction, playback and plots, and mix stereo to mono for this model. "
-                "Clear the upload to return to the validation sample."
-            ),
-            mo.hstack(audition_knobs, justify="start", wrap=True),
-        ]
-    )
+    mo.vstack([
+        mo.hstack([audition_sample, audition_upload], justify="start", wrap=True),
+        mo.md(
+            "Upload a mono or stereo WAV (up to 10 MB). We keep its original sample rate "
+            "for prediction, playback and plots, and mix stereo to mono for this model. "
+            "Clear the upload to return to the validation sample."
+        ),
+        mo.hstack(audition_knobs, justify="start", wrap=True),
+    ])
     return (
         audition_drive,
         audition_level,
@@ -638,15 +580,11 @@ def _(
             with sf.SoundFile(BytesIO(_file.contents)) as _wav:
                 _source_rate = _wav.samplerate
                 mo.stop(_wav.frames < 1, mo.md("Choose a non-empty WAV."))
-                audition_input = torch.from_numpy(
-                    _wav.read(dtype="float32", always_2d=True).T.copy()
-                )
+                audition_input = torch.from_numpy(_wav.read(dtype="float32", always_2d=True).T.copy())
         except sf.LibsndfileError:
             mo.stop(
                 True,
-                mo.md(
-                    "Could not read the uploaded audio. Choose a valid WAV."
-                ),
+                mo.md("Could not read the uploaded audio. Choose a valid WAV."),
             )
         mo.stop(
             not torch.isfinite(audition_input).all().item(),
@@ -656,21 +594,15 @@ def _(
         if dataset.input_channels == 1:
             audition_input = audition_input.mean(dim=0, keepdim=True)
         elif _source_channels == 1:
-            audition_input = audition_input.expand(
-                dataset.input_channels, -1
-            ).clone()
+            audition_input = audition_input.expand(dataset.input_channels, -1).clone()
         mo.stop(
             audition_input.shape[0] != dataset.input_channels,
-            mo.md(
-                f"Choose mono audio or a WAV with {dataset.input_channels} channels."
-            ),
+            mo.md(f"Choose mono audio or a WAV with {dataset.input_channels} channels."),
         )
         audition_rate = _source_rate
         audition_name = f"{_file.name} ({audition_rate:,} Hz, {_source_channels} channel(s))"
     else:
-        mo.stop(
-            audition_sample.value is None, mo.md("Choose a validation sample.")
-        )
+        mo.stop(audition_sample.value is None, mo.md("Choose a validation sample."))
         _index = int(audition_sample.value)
         # the number box counts from 1 but the subset is indexed from 0
         audition_input, _, _controls = audition_clips[_index - 1]
@@ -722,17 +654,13 @@ def _(
     )
     trained_model.eval()
     with torch.no_grad():
-        audition_output = trained_model(
-            audition_input.unsqueeze(0).to(device), _controls.to(device)
-        )[0].cpu()
+        audition_output = trained_model(audition_input.unsqueeze(0).to(device), _controls.to(device))[0].cpu()
 
     _signals = {
         "Audition input": audition_input,
         "Audition output": audition_output,
     }
-    mo.vstack(
-        [mo.plain(audition_name), audio_players(_signals, audition_rate)]
-    )
+    mo.vstack([mo.plain(audition_name), audio_players(_signals, audition_rate)])
     return (audition_output,)
 
 
@@ -762,39 +690,22 @@ def _(
     _rate = audition_rate
     _frames = audition_output.shape[-1]
     # skip the warm-up samples that were calculated from the zero padding
-    _warm_up = (
-        trained_model.history_frames
-        if _frames > trained_model.history_frames
-        else 0
-    )
+    _warm_up = trained_model.history_frames if _frames > trained_model.history_frames else 0
     _length = min(_frames - _warm_up, max(1, round(0.046 * _rate)))
-    _peak = (
-        _warm_up
-        + audition_input[..., _warm_up:].abs().amax(dim=0).argmax().item()
-    )
+    _peak = _warm_up + audition_input[..., _warm_up:].abs().amax(dim=0).argmax().item()
     _start = max(_warm_up, min(_peak - _length // 2, _frames - _length))
     _stop = _start + _length
 
-    _fig, (_full, _detail) = plt.subplots(
-        1, 2, figsize=(12, 3.5), layout="constrained"
-    )
+    _fig, (_full, _detail) = plt.subplots(1, 2, figsize=(12, 3.5), layout="constrained")
     _time = torch.arange(_frames) / _rate
     for _label, _signal in _signals.items():
         for _channel, _waveform in enumerate(_signal):
-            _line_label = (
-                f"{_label} (channel {_channel + 1})"
-                if len(_signal) > 1
-                else _label
-            )
+            _line_label = f"{_label} (channel {_channel + 1})" if len(_signal) > 1 else _label
             _full.plot(_time, _waveform, label=_line_label, alpha=0.8)
-            _detail.plot(
-                _time[_start:_stop] * 1_000, _waveform[_start:_stop], alpha=0.8
-            )
+            _detail.plot(_time[_start:_stop] * 1_000, _waveform[_start:_stop], alpha=0.8)
     _full.axvspan(_start / _rate, _stop / _rate, color="grey", alpha=0.15)
     _full.set(xlabel="Time (s)", ylabel="Amplitude", title="Full clip")
-    _detail.set(
-        xlabel="Time (ms)", ylabel="Amplitude", title="Waveform detail"
-    )
+    _detail.set(xlabel="Time (ms)", ylabel="Amplitude", title="Waveform detail")
     _full.legend()
     plt.close(_fig)
     _fig
