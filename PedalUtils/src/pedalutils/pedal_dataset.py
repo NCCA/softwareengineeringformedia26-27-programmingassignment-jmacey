@@ -146,6 +146,10 @@ class PedalDataset(Dataset[Example]):
     def __len__(self) -> int:
         return len(self._examples)
 
+    @property
+    def sample_rate(self) -> int:
+        return self._sample_rate
+
     def __getitem__(self, index: int) -> Example:
         """
         Read one window of audio from disk.
